@@ -262,7 +262,7 @@ function renderMap(p,page){
     if(el)return startEdit(el.dataset.id);const pt=toPage(e);addRootChildAt(pt.x,pt.y)};
   layer.onclick=e=>{if(e.target===layer||e.target===svgEl){sel=null;mark()}};
 }
-function autoLayout(items){
+function autoLayout(items,one){
   const VG=8,VG1=22,HG=34,SH=new Map(),Lp={};
   const kids=it=>it.node.collapsed?[]:it.node.children.map(c=>idx[c.id]).filter(Boolean);
   const sh=it=>{if(SH.has(it))return SH.get(it);const k=kids(it);let s=k.reduce((a,c)=>a+sh(c),0)+VG*Math.max(0,k.length-1);s=Math.max(s,it.h);SH.set(it,s);return s};
@@ -276,6 +276,7 @@ function autoLayout(items){
   let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
   items.forEach(it=>{const q=Lp[it.node.id];x0=Math.min(x0,q.x);y0=Math.min(y0,q.y);x1=Math.max(x1,q.x+it.w);y1=Math.max(y1,q.y+it.h)});
   const bw=x1-x0,bh=y1-y0,W=PW-2*PAD,H=PH-HEAD-FOOT-PAD,s=Math.min(1,W/bw,H/bh);
+  if(bw>W&&!one&&rk.some(c=>c.node.side<0)){rk.forEach(c=>{c.node.side=1});return autoLayout(items,true)}
   const ox=PAD+(W-bw*s)/2,oy=HEAD+PAD/2+Math.min((H-bh*s)/2,140);
   items.forEach(it=>{const q=Lp[it.node.id];it.node.x=Math.round(ox+(q.x-x0)*s);it.node.y=Math.round(oy+(q.y-y0)*s)});
 }
