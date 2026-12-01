@@ -123,6 +123,8 @@ main{flex:1;display:flex;flex-direction:column;min-width:0}
         <button data-a="sib" title="Add sibling (Enter)">+ Sibling</button>
         <button data-a="edit" title="Edit (F2 / double-click / just type)">Edit</button>
         <button data-a="fold" title="Fold / unfold (Space)">Fold</button>
+        <button data-a="detach" title="Unlink from its branch → free note (drag onto a node to attach again)">Detach</button>
+        <button data-a="text" title="Add a free text box">+ Text box</button>
         <button data-a="del" title="Delete (Del)">Delete</button>
       </div>
       <div class="tools" id="noteTools">
@@ -191,7 +193,7 @@ function lockedMsg(){toast('Page is locked — tap 🔒 to unlock')}
 
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),2200)}
 const fmt=ts=>{const d=new Date(ts),n=new Date();return d.toDateString()===n.toDateString()?d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):d.toLocaleDateString([], {day:'numeric',month:'short'})};
-function pageText(p){if(p.type==='map'){const a=[];(function w(n){a.push(n.text);n.children.forEach(w)})(p.root);return a.join(' ')}
+function pageText(p){if(p.type==='map'){const a=[];const w=n=>{a.push(n.text);n.children.forEach(w)};w(p.root);(p.floats||[]).forEach(w);return a.join(' ')+' '+(p.cards||[]).map(c=>c.html.replace(/<[^>]*>/g,' ')).join(' ')}
   const d=document.createElement('div');d.innerHTML=(p.cards||[]).map(c=>c.html).join(' ')+(p.html||'');return d.textContent}
 const count=n=>n.children.reduce((a,c)=>a+1+count(c),0);
 function toPage(e){const r=$('#page').getBoundingClientRect();return{x:(e.clientX-r.left)/SCALE,y:(e.clientY-r.top)/SCALE}}
@@ -224,7 +226,7 @@ function renderPage(){
   $('#undoBtn').disabled=L;$('#delPage').disabled=L;
   $('#hint').textContent=recall?'Recall mode: blurred items are hidden — try to remember, then click to reveal. Press 👁 again to exit.'
     :L?'Locked — view & recall only, nothing can be changed. Tap 🔒 to unlock.'
-    :p.type==='map'?'Drag nodes anywhere · drop onto another node to re-attach · double-click empty space = new branch · Tab child · Enter sibling · type to edit · Shift+Arrows nudge · Del delete'
+    :p.type==='map'?'Double-click empty space = free note (no branch) · Tab = branch out · Detach = unlink · drag onto a node = attach · Enter sibling · type to edit · Del delete'
     :'Double-click anywhere to add a text box · drag by ⠿ · resize from the corner · bold / highlight = recall cards';
   const head=document.createElement('header');head.className='phead';
   head.innerHTML='<div class="pt"></div><div class="pm">'+(L?'🔒 ':'')+(p.type==='map'?'Mind map':'Notes')+' · '+new Date(p.updated).toLocaleDateString()+'</div>';
@@ -242,24 +244,29 @@ function renderMap(p,page){
   layer=document.createElement('div');layer.className='layer';
   svgEl=document.createElementNS(NS,'svg');svgEl.setAttribute('width',PW);svgEl.setAttribute('height',PH);layer.appendChild(svgEl);page.appendChild(layer);
   idx={};const items=[];
-  (function walk(node,parent,depth,color){
+  if(!p.floats)p.floats=[];if(!p.cards)p.cards=[];
+  p.cards.forEach(c=>layer.appendChild(cardEl(p,c)));
+  function walk(node,parent,depth,color,isFloat){
     const el=document.createElement('div');el.className='node d'+Math.min(depth,2);el.dataset.id=node.id;el.textContent=node.text;
     if(depth>0)el.style.setProperty('--c',color);
     if(node.collapsed&&node.children.length){const b=document.createElement('span');b.className='badge';b.textContent='+'+count(node);el.appendChild(b)}
     if(recall&&depth>0&&!revealed.has(node.id))el.classList.add('hidden');
     if(node.id===sel)el.classList.add('sel');
-    layer.appendChild(el);const it={node,parent,depth,color,el};idx[node.id]=it;items.push(it);
+    layer.appendChild(el);const it={node,parent,depth,color,el,isFloat:!!isFloat};idx[node.id]=it;items.push(it);
     if(!node.collapsed)node.children.forEach((c,i)=>walk(c,node,depth+1,depth===0?PALETTE[i%PALETTE.length]:color));
-  })(p.root,null,0,null);
+  }
+  walk(p.root,null,0,null);
+  const mainCount=items.length;
+  p.floats.forEach((f,i)=>walk(f,null,1,PALETTE[(i+4)%PALETTE.length],true));
   items.forEach(it=>{it.w=it.el.offsetWidth;it.h=it.el.offsetHeight});
-  if(p.root.x==null)autoLayout(items);
+  if(p.root.x==null)autoLayout(items.slice(0,mainCount));
   items.forEach(it=>{if(it.node.x==null)placeNew(it);
     it.node.x=clamp(it.node.x,4,PW-it.w-4);it.node.y=clamp(it.node.y,HEAD+4,PH-FOOT-it.h);
     it.el.style.left=it.node.x+'px';it.el.style.top=it.node.y+'px'});
   drawEdges();
   layer.onpointerdown=onNodeDown;
   layer.ondblclick=e=>{if(recall)return;if(locked())return lockedMsg();const el=e.target.closest('.node');
-    if(el)return startEdit(el.dataset.id);const pt=toPage(e);addRootChildAt(pt.x,pt.y)};
+    if(el)return startEdit(el.dataset.id);if(e.target.closest('.card'))return;const pt=toPage(e);addFloatAt(pt.x,pt.y)};
   layer.onclick=e=>{if(e.target===layer||e.target===svgEl){sel=null;mark()}};
 }
 function autoLayout(items,one){
@@ -322,12 +329,12 @@ function onNodeDown(e){
     orig.forEach(([n,ox,oy])=>{if(ox==null)return;n.x=ox+dx;n.y=oy+dy;const v=idx[n.id];if(v){v.el.style.left=n.x+'px';v.el.style.top=n.y+'px'}});
     drawEdges();
     const hit=document.elementsFromPoint(ev.clientX,ev.clientY).find(x=>x.classList&&x.classList.contains('node')&&!ids.has(x.dataset.id));
-    const t=it.parent&&hit&&hit.dataset.id!==it.parent.id?hit:null;
+    const t=(it.parent||it.isFloat)&&hit&&!(it.parent&&hit.dataset.id===it.parent.id)?hit:null;
     if(target!==t){if(target)target.classList.remove('drop');target=t;if(t)t.classList.add('drop')}};
   const up=ev=>{el.removeEventListener('pointermove',move);el.removeEventListener('pointerup',up);el.removeEventListener('pointercancel',up);
     el.classList.remove('dragging');
     if(!moved)return nodeClick(el,e);
-    if(target&&it.parent){const T=idx[target.dataset.id],arr=it.parent.children;arr.splice(arr.indexOf(it.node),1);
+    if(target&&(it.parent||it.isFloat)){const T=idx[target.dataset.id];unlink(it);
       T.node.children.push(it.node);T.node.collapsed=false;
       it.node.side=T.parent?undefined:(it.node.x+it.w/2>=T.node.x+T.w/2?1:-1);
       const nx=clamp(T.node.x+T.w+40,4,PW-it.w-4),ny=clamp(T.node.y,HEAD+4,PH-FOOT-it.h),ddx=nx-it.node.x,ddy=ny-it.node.y;
@@ -335,7 +342,8 @@ function onNodeDown(e){
     sel=it.node.id;renderPage();save()};
   el.addEventListener('pointermove',move);el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);
 }
-function addRootChildAt(x,y){const p=cur();snap();const c=N('');c.x=x-12;c.y=y-12;c.side=x>=p.root.x?1:-1;p.root.children.push(c);p.root.collapsed=false;sel=c.id;renderPage();startEdit(c.id,null)}
+function addFloatAt(x,y){const p=cur();snap();const c=N('');c.x=x-12;c.y=y-14;p.floats.push(c);sel=c.id;renderPage();startEdit(c.id,null)}
+function unlink(it){const p=cur();if(it.parent){const a=it.parent.children;a.splice(a.indexOf(it.node),1)}else if(it.isFloat){p.floats.splice(p.floats.indexOf(it.node),1)}}
 function act(a){
   const p=cur();if(p.type!=='map')return;if(locked())return lockedMsg();
   if(recall&&a!=='fold'){recall=false;revealed.clear()}
@@ -343,13 +351,16 @@ function act(a){
   if(a==='child'){snap();const c=N('');
     if(!it.parent){const rcx=it.node.x+it.w/2;let r=0,l=0;it.node.children.forEach(ch=>{const v=idx[ch.id];if(!v)return;(ch.x+v.w/2>=rcx)?r++:l++});c.side=r<=l?1:-1}
     it.node.children.push(c);it.node.collapsed=false;sel=c.id;renderPage();startEdit(c.id,null)}
-  else if(a==='sib'){if(!it.parent)return act('child');snap();const arr=it.parent.children,c=N('');
+  else if(a==='sib'){if(it.isFloat){snap();const c=N('');c.x=it.node.x;c.y=it.node.y+it.h+14;p.floats.push(c);sel=c.id;renderPage();return startEdit(c.id,null)}if(!it.parent)return act('child');snap();const arr=it.parent.children,c=N('');
     if(it.depth===1){const R=idx[p.root.id];c.side=it.node.x+it.w/2>=R.node.x+R.w/2?1:-1}
     arr.splice(arr.indexOf(it.node)+1,0,c);sel=c.id;renderPage();startEdit(c.id,null)}
-  else if(a==='del'){if(!it.parent)return toast("The central idea can't be deleted");snap();const arr=it.parent.children,i=arr.indexOf(it.node);arr.splice(i,1);
-    sel=(arr[i]||arr[i-1]||it.parent).id;renderPage();save()}
+  else if(a==='del'){if(!it.parent&&!it.isFloat)return toast("The central idea can't be deleted");snap();
+    if(it.isFloat){unlink(it);sel=null}else{const arr=it.parent.children,i=arr.indexOf(it.node);arr.splice(i,1);sel=(arr[i]||arr[i-1]||it.parent).id}renderPage();save()}
   else if(a==='fold'){if(!it.node.children.length)return;snap();it.node.collapsed=!it.node.collapsed;renderPage();save()}
   else if(a==='edit')startEdit(sel);
+  else if(a==='detach'){if(!it.parent)return toast(it.isFloat?'Already free — drag it onto a node to attach':'The central idea is already free');
+    snap();unlink(it);delete it.node.side;p.floats.push(it.node);sel=it.node.id;toast('Detached — now a free note. Drop it on a node to attach again.');renderPage();save()}
+  else if(a==='text')addCard(p,60,PH-FOOT-170);
 }
 function nudge(k){const it=idx[sel];if(!it)return;snap();const v={ArrowRight:[1,0],ArrowLeft:[-1,0],ArrowDown:[0,1],ArrowUp:[0,-1]}[k];
   (function w(n){if(n.x!=null){n.x+=v[0]*10;n.y+=v[1]*10}n.children.forEach(w)})(it.node);renderPage();save()}
@@ -367,7 +378,7 @@ function startEdit(id,initial){
   const r=document.createRange();r.selectNodeContents(el);if(initial!=null)r.collapse(false);const s=getSelection();s.removeAllRanges();s.addRange(r);
   const finish=(ok,then)=>{if(editing!==id)return;editing=null;const txt=el.innerText.trim();
     if(ok&&txt&&txt!==before){if(before)snap();it.node.text=txt}
-    if(!it.node.text){if(it.parent){const a=it.parent.children;a.splice(a.indexOf(it.node),1);sel=it.parent.id;then=null}else it.node.text='Central idea'}
+    if(!it.node.text){if(it.parent){const a=it.parent.children;a.splice(a.indexOf(it.node),1);sel=it.parent.id;then=null}else if(it.isFloat){unlink(it);sel=null;then=null}else it.node.text='Central idea'}
     else{el.contentEditable='false';el.classList.remove('editing');el.textContent=it.node.text;it.node.x=reanchor(el.offsetWidth)}
     renderPage();save();if(then)then()};
   el.onkeydown=e=>{e.stopPropagation();
