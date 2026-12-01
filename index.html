@@ -337,7 +337,7 @@ function onNodeDown(e){
     if(target&&(it.parent||it.isFloat)){const T=idx[target.dataset.id];unlink(it);
       T.node.children.push(it.node);T.node.collapsed=false;
       it.node.side=T.parent?undefined:(it.node.x+it.w/2>=T.node.x+T.w/2?1:-1);
-      const nx=clamp(T.node.x+T.w+40,4,PW-it.w-4),ny=clamp(T.node.y,HEAD+4,PH-FOOT-it.h),ddx=nx-it.node.x,ddy=ny-it.node.y;
+      const ks=T.node.children.filter(c=>c!==it.node&&idx[c.id]),low=ks.reduce((a,c)=>!a||c.y+idx[c.id].h>a.y+idx[a.id].h?c:a,null),nx=clamp(low?low.x:T.node.x+T.w+40,4,PW-it.w-4),ny=clamp(low?low.y+idx[low.id].h+8:T.node.y,HEAD+4,PH-FOOT-it.h),ddx=nx-it.node.x,ddy=ny-it.node.y;
       desc.forEach(n=>{if(n.x!=null){n.x+=ddx;n.y+=ddy}});toast('Attached under “'+T.node.text+'” — Ctrl+Z to undo')}
     sel=it.node.id;renderPage();save()};
   el.addEventListener('pointermove',move);el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);
