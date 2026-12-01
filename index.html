@@ -226,8 +226,8 @@ function renderPage(){
   $('#undoBtn').disabled=L;$('#delPage').disabled=L;
   $('#hint').textContent=recall?'Recall mode: blurred items are hidden — try to remember, then click to reveal. Press 👁 again to exit.'
     :L?'Locked — view & recall only, nothing can be changed. Tap 🔒 to unlock.'
-    :p.type==='map'?'Double-click empty space = free note (no branch) · Tab = branch out · Detach = unlink · drag onto a node = attach · Enter sibling · type to edit · Del delete'
-    :'Double-click anywhere to add a text box · drag by ⠿ · resize from the corner · bold / highlight = recall cards';
+    :p.type==='map'?'Click anywhere & type → Enter = one block · Tab = branch out · drag to move · drop on a node = attach · Detach = unlink · Del delete'
+    :'Click anywhere & type → Enter = one block (Shift+Enter = new line) · drag by ⠿ · resize from the corner · bold / highlight = recall cards';
   const head=document.createElement('header');head.className='phead';
   head.innerHTML='<div class="pt"></div><div class="pm">'+(L?'🔒 ':'')+(p.type==='map'?'Mind map':'Notes')+' · '+new Date(p.updated).toLocaleDateString()+'</div>';
   head.querySelector('.pt').textContent=p.title;page.appendChild(head);
@@ -266,8 +266,8 @@ function renderMap(p,page){
   drawEdges();
   layer.onpointerdown=onNodeDown;
   layer.ondblclick=e=>{if(recall)return;if(locked())return lockedMsg();const el=e.target.closest('.node');
-    if(el)return startEdit(el.dataset.id);if(e.target.closest('.card'))return;const pt=toPage(e);addFloatAt(pt.x,pt.y)};
-  layer.onclick=e=>{if(e.target===layer||e.target===svgEl){sel=null;mark()}};
+    if(el)startEdit(el.dataset.id)};
+  
 }
 function autoLayout(items,one){
   const VG=8,VG1=22,HG=34,SH=new Map(),Lp={};
@@ -418,8 +418,8 @@ function renderNotes(p,page){
   if(!p.cards){p.cards=p.html?[{id:uid(),x:60,y:HEAD+20,w:PW-120,html:p.html}]:[];delete p.html}
   const L=document.createElement('div');L.className='layer board';page.appendChild(L);
   p.cards.forEach(c=>L.appendChild(cardEl(p,c)));
-  if(!p.cards.length){const h=document.createElement('div');h.className='empty';h.textContent=locked()?'Empty page':'Double-click anywhere to add a text box';L.appendChild(h)}
-  L.ondblclick=e=>{if(e.target!==L&&!e.target.classList.contains('empty'))return;if(recall)return;if(locked())return lockedMsg();const pt=toPage(e);addCard(p,pt.x-10,pt.y-10)};
+  if(!p.cards.length){const h=document.createElement('div');h.className='empty';h.textContent=locked()?'Empty page':'Click anywhere and start typing';L.appendChild(h)}
+  
 }
 function addCard(p,x,y){snap();const cx=clamp(x,8,PW-208);const c={id:uid(),x:cx,y:clamp(y,HEAD+4,PH-FOOT-60),w:Math.max(200,Math.min(340,PW-8-cx)),html:''};
   p.cards.push(c);renderPage();save();const b=$('#page .card[data-id="'+c.id+'"] .body');if(b)b.focus()}
@@ -432,7 +432,9 @@ function cardEl(p,c){
   el.append(h,b);
   b.oninput=()=>{c.html=b.innerHTML;save();clearTimeout(b._t);b._t=setTimeout(renderList,600)};
   b.onfocus=()=>{activeBody=b};
-  b.onblur=()=>{if(rendering||locked())return;if(!b.textContent.trim()&&!b.querySelector('input'))setTimeout(()=>{if(p.cards.includes(c)&&!(c.html||'').replace(/<[^>]*>/g,'').trim()&&!/<input/.test(c.html||'')){p.cards.splice(p.cards.indexOf(c),1);save();renderPage()}},150)};
+  b.onblur=()=>{if(rendering||locked())return;if(!b.textContent.trim()&&!b.querySelector('input')&&p.cards.includes(c)){p.cards.splice(p.cards.indexOf(c),1);el.remove();save()}};
+  b.onkeydown=e=>{const n=getSelection().anchorNode,ne=n&&(n.nodeType===1?n:n.parentElement);
+    if((e.key==='Enter'&&!e.shiftKey&&!(ne&&ne.closest('li')))||e.key==='Escape'){e.preventDefault();b.blur()}};
   b.onpaste=plainPaste;
   b.onclick=e=>{if(e.target.type==='checkbox'){if(locked()){e.preventDefault();return lockedMsg()}e.target.toggleAttribute('checked',e.target.checked);c.html=b.innerHTML;save()}
     if(recall){const t=e.target.closest('b,strong,span[style*="background"]');if(t)t.classList.toggle('rv')}};
@@ -485,6 +487,13 @@ $('#importFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;
   e.target.value=''};
 $('#menuBtn').onclick=()=>document.body.classList.toggle('nav');
 $('#stage').addEventListener('click',()=>document.body.classList.remove('nav'));
+$('#page').addEventListener('click',e=>{const t=e.target;
+  if(!(t===$('#page')||t.classList.contains('layer')||t.classList.contains('empty')||t.tagName==='svg'))return;
+  if(e.detail>1||recall)return;const p=cur();
+  if(p.type==='map'){sel=null;mark()}
+  if(locked())return;
+  const pt=toPage(e);if(pt.y<HEAD||pt.y>PH-FOOT)return;
+  if(p.type==='map')addFloatAt(pt.x,pt.y);else addCard(p,pt.x-10,pt.y-12)});
 
 renderAll();
 </script>
